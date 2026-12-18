@@ -38,9 +38,18 @@ Drag or tap an element to add it. Drag atoms to move them. Select an atom and ch
 
 ## Persistence and privacy
 
-A dedicated Supabase project stores one workspace per browser session capability. A browser creates a cryptographically random 256-bit token in localStorage. Only SHA-256 of that token is persisted in the database; the token is sent in an HTTPS header and row-level security checks it on every request. There are no child names, emails or profiles. This is a browser-scoped guest session, not a Supabase Auth account. Clearing browser storage loses access; no cross-device login is included.
+Molecule Builder uses a dedicated Turso database behind the same-origin `/api/workspace` Vercel function. The browser retains its original random 256-bit capability in localStorage. The server validates the capability and derives its SHA-256 hash; only that hash is stored. The database credential stays server-side. The API never accepts a caller-selected workspace hash, does not expose a list operation, and disables response caching. No names, emails or profiles are collected. Clearing browser storage loses access; no cross-device login is included.
 
-`src/storage.js` contains a public Supabase publishable key (safe for client use), never a service-role credential. The schema grants only select/insert/update and enforces session ownership for reads and writes. Saved scenes are capped at 24 atoms and 24KB. Local save remains available when cloud saving fails. Anonymous creation is open; production-scale usage should add rate limiting/CAPTCHA before broad promotion.
+Cloud saves use parameterized SQL, validate the existing 24-atom model, enforce a 24KB request limit, and refuse older writes. Local saving stays available if cloud saving fails. Anonymous workspace creation remains open: monitor free-tier and function usage and add bounded rate limiting before broad promotion.
+
+### CC-01B staging and cutover
+
+- Supabase baseline: `f2c84dd3291b978886b81946f2a2c30fed4aa310` / `dpl_EeKuuM5MYfnqqk4C8dWPue4h7Nre`. Reversible Git branch `baseline/cc-01b-20261217`.
+- Configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as server-only variables for the isolated Preview branch. Never use a VITE_ prefix. Do not connect this preview to production data before explicit cutover approval.
+- The private export and backup are kept outside the repository. Import into an empty preview database using `node scripts/import-workspaces.mjs /private/live-db.json file:/tmp/molecule.db` for local rehearsal. Remote import requires a dedicated preview target, `TURSO_PREVIEW_DATABASE_URL`, `TURSO_PREVIEW_AUTH_TOKEN` and `--confirm-preview` as documented in the script. It refuses nonempty targets and checks every imported row. Use synthetic data for public previews; private live snapshots stay private.
+- Validate API GET/POST isolation and cloud restore on a preview, with synthetic sessions. Browser localStorage is origin-specific: the preview cannot test production's existing browser capability directly.
+- Before a separately approved production cutover, provision a separate empty production DB, capture a fresh backup and reconcile writes. Coordinate a brief write freeze on the old service, final data verification, deploy and test using the unchanged production hostname. Existing old tabs must reload; local saves remain available. Retain the old project and deployment for rollback. If new production writes occur, reconcile them before rollback. Never delete Supabase until Dion accepts the release and separately approves retirement.
+- Measure usage and errors before and after. The production security and database change is not complete until the target deployment is verified.
 
 ## Architecture
 
@@ -50,7 +59,7 @@ A dedicated Supabase project stores one workspace per browser session capability
 - `src/main.js`: pointer interactions, application state and inspector.
 - `src/storage.js`: local fallback and private cloud workspace persistence.
 - `src/style.css`: responsive dark interface.
-- `database/schema.sql`: exact initial database schema and RLS policies.
+- `database/schema.sql`: exact original Supabase schema and RLS policies; `database/turso-schema.sql` defines the new store.
 - `tests/chemistry.test.js`: model invariants and force behavior.
 
 ## Changes and rollback
